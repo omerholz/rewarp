@@ -468,3 +468,39 @@ def test_a_slow_but_silent_start_keeps_the_input():
         assert not state["inputHidden"]
         assert state["display"] == "list"
         app.ready()
+
+
+def test_final_output_printed_just_before_exit_is_drawn():
+    """Output written after a running capture and before exit must appear without clicking."""
+    zshrc = 'setopt prompt_subst\nPROMPT=\'$(touch "$HOME/prompted")\'$\'\\e[?2026l%# \'\n'
+    with App(zshrc=zshrc) as app:
+        app.ready()
+        go = os.path.join(app.home, "go")
+        prompted = os.path.join(app.home, "prompted")
+        app.type(
+            f'printf "line-one\\n"; while [ ! -f {go} ]; do sleep 0.01; done; '
+            'printf "\\033[?2026hline-two\\nline-three\\n"; false'
+        )
+        app.key("return")
+        app.wait(
+            "the first line while running",
+            lambda s: s["blocks"] and s["blocks"][0]["running"] and "line-one" in s["blocks"][0]["output"],
+        )
+        if os.path.exists(prompted):
+            os.remove(prompted)
+        open(go, "w").close()
+        deadline = time.time() + 5
+        while not os.path.exists(prompted) and time.time() < deadline:
+            time.sleep(0.01)
+        assert os.path.exists(prompted), "shell never returned to the prompt"
+        state = app.wait("the finished block", lambda s: not s["blocks"][0]["running"] and s["phase"] == "ready")
+        assert state["blocks"][0]["rows"] == 3
+        before = os.path.join(app.home, "before.png")
+        after = os.path.join(app.home, "after.png")
+        app.capture(before)
+        x, y = app.point_in_output(1, state=state)
+        app.click(x, y)
+        app.key("escape")
+        app.capture(after)
+        with open(before, "rb") as a, open(after, "rb") as b:
+            assert a.read() == b.read()

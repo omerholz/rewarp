@@ -489,7 +489,8 @@ final class TerminalView: NSView, NSTextInputClient {
                     terminal.setViewport(topRow: firstRow)
                     surface.capture(terminal)
                     surface.capturedRow = firstRow
-                    surface.needsCapture = false
+                    // A running block can still print before it exits, so only a finished capture stays clean.
+                    surface.needsCapture = isRunning
                     pending.append(surface)
                 }
             }
