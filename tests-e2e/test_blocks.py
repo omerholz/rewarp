@@ -20,7 +20,7 @@ def test_blk_002_new_blocks_land_above_input_older_move_up(app):
     y_before = app.frame(1, first)["top"]
     second = app.run("echo two")
     assert app.frame(1, second)["top"] < y_before
-    assert app.frame(2, second)["bottom"] <= second["listHeight"] / 2 + 1
+    assert app.frame(2, second)["bottom"] <= second["listHeight"] / second["scale"] + 1
 
 
 def test_blk_023_failed_command_is_marked(app):
@@ -35,6 +35,14 @@ def test_cor_004_nothing_reaches_shell_until_enter(app):
     state = app.type("echo pending")
     assert state["input"] == "echo pending"
     assert state["blocks"] == []
+
+
+def test_open_quote_is_finished_by_the_next_submission(app):
+    app.type("echo don't")
+    app.key("return")
+    block = app.run("'")["blocks"][0]
+    assert block["command"] == "echo don't\n'"
+    assert block["output"] == "dont"
 
 
 def test_cor_008_typing_during_bootstrap_is_kept():
@@ -146,15 +154,18 @@ def test_blk_037_shift_arrows_extend(app):
 def test_mou_025_drag_makes_text_selection_not_block_selection(app):
     state = app.run("echo hello-world")
     x, y = app.point_in_output(1, column=0, state=state)
-    state = app.drag(x - 2, y, x + 8 * 5 - 4, y)
-    assert state["selectedText"] == "hello"
+    width = state["cellWidth"]
+    state = app.drag(x - width / 4, y, x + width * 4.5, y)
+    assert state["selectedText"] == "hello", repr(state["selectedText"])
     assert state["selected"] == []
 
 
 def test_mou_001_copy_on_select(app):
     state = app.run("echo hello-world")
     x, y = app.point_in_output(1, column=0, state=state)
-    assert app.drag(x - 2, y, x + 8 * 5 - 4, y)["pasteboard"] == "hello"
+    width = state["cellWidth"]
+    selected = app.drag(x - width / 4, y, x + width * 4.5, y)
+    assert selected["pasteboard"] == "hello", repr(selected["pasteboard"])
 
 
 def test_mou_024_triple_click_selects_line(app):
@@ -306,7 +317,8 @@ def test_long_output_is_kept_in_full(app):
 
 
 def test_a_tall_block_with_its_header_far_off_screen_keeps_drawing(app):
-    state = app.run("seq 1 3000")
+    # Keep the overflow regression above 70,000 device pixels even at scale 1.
+    state = app.run("seq 1 6000")
     assert state["contentHeight"] > 70000
     assert app.run("echo after")["blocks"][-1]["output"] == "after"
 
@@ -333,7 +345,7 @@ def text_origin(state):
 
 
 def test_plain_terminal_selection_copies_and_clears():
-    with App(shell="/bin/bash") as app:
+    with App(shell="/bin/bash", environment={"REWARP_SHELL_INTEGRATION": "none"}) as app:
         state = app.wait("bash", lambda s: s["display"] == "plain" and s["focus"] == "terminal", timeout=10)
         x, y = text_origin(state)
         y += 16  # bash's banner starts on the second row
@@ -345,7 +357,7 @@ def test_plain_terminal_selection_copies_and_clears():
 
 
 def test_a_shell_without_integration_stays_a_plain_terminal():
-    with App(shell="/bin/bash") as app:
+    with App(shell="/bin/bash", environment={"REWARP_SHELL_INTEGRATION": "none"}) as app:
         app.wait("bash", lambda s: s["display"] == "plain" and s["focus"] == "terminal", timeout=10)
         app.type(r"printf '\033]133;A\007\033]133;B\007\033]133;C;cmdline_url=fake\007'")
         app.key("return")
@@ -378,18 +390,23 @@ def test_a_shell_that_cant_get_its_token_ends_up_a_plain_terminal():
 
 
 def test_selection_in_a_filtered_running_block_outlives_its_refresh(app):
-    app.type("while true; do echo tick; sleep 0.05; done")
+    # The filter refreshes on a timer even without new output. Hold the command
+    # at read so its rows stay put while the selection is being made.
+    app.type("echo tick; read -r reply")
     app.key("return")
     app.wait("output", lambda s: s["blocks"] and "tick" in s["blocks"][0]["output"])
     app.key("f", "opt", "shift")
     app.bar_type("tick")
-    frame = app.wait("the block", lambda s: s["blockFrames"])["blockFrames"][0]
-    pane = app.state()["paneFrame"]
-    x = pane[0] + 14 + 2
-    y = pane[1] + frame["outputTop"] + 6
-    assert app.drag(x, y, x + 8 * 3, y)["selectedText"]
+    state = app.wait("filtered output and input to hide",
+                     lambda s: s["inputHidden"] and s["displayRows"] == ["tick"])
+    assert state["blocks"][0]["running"]
+    x, y = app.point_in_output(1, column=0, state=state)
+    width = state["cellWidth"]
+    assert app.drag(x - width / 4, y, x + width * 3.5, y)["selectedText"] == "tick"
     time.sleep(0.4)
-    assert app.state()["selectedText"]
+    refreshed = app.state()
+    assert refreshed["blocks"][0]["running"]
+    assert refreshed["selectedText"] == "tick"
     app.key("c", "ctrl")
 
 
@@ -460,3 +477,39 @@ def test_a_slow_but_silent_start_keeps_the_input():
         assert not state["inputHidden"]
         assert state["display"] == "list"
         app.ready()
+
+
+def test_final_output_printed_just_before_exit_is_drawn():
+    """Output written after a running capture and before exit must appear without clicking."""
+    zshrc = 'setopt prompt_subst\nPROMPT=\'$(touch "$HOME/prompted")\'$\'\\e[?2026l%# \'\n'
+    with App(zshrc=zshrc) as app:
+        app.ready()
+        go = os.path.join(app.home, "go")
+        prompted = os.path.join(app.home, "prompted")
+        app.type(
+            f'printf "line-one\\n"; while [ ! -f {go} ]; do sleep 0.01; done; '
+            'printf "\\033[?2026hline-two\\nline-three\\n"; false'
+        )
+        app.key("return")
+        app.wait(
+            "the first line while running",
+            lambda s: s["blocks"] and s["blocks"][0]["running"] and "line-one" in s["blocks"][0]["output"],
+        )
+        if os.path.exists(prompted):
+            os.remove(prompted)
+        open(go, "w").close()
+        deadline = time.time() + 5
+        while not os.path.exists(prompted) and time.time() < deadline:
+            time.sleep(0.01)
+        assert os.path.exists(prompted), "shell never returned to the prompt"
+        state = app.wait("the finished block", lambda s: not s["blocks"][0]["running"] and s["phase"] == "ready")
+        assert state["blocks"][0]["rows"] == 3
+        before = os.path.join(app.home, "before.png")
+        after = os.path.join(app.home, "after.png")
+        app.capture(before)
+        x, y = app.point_in_output(1, state=state)
+        app.click(x, y)
+        app.key("escape")
+        app.capture(after)
+        with open(before, "rb") as a, open(after, "rb") as b:
+            assert a.read() == b.read()

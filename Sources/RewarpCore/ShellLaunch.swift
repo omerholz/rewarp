@@ -68,6 +68,12 @@ public enum ShellLaunch {
         let name = (shell as NSString).lastPathComponent
 
         var env = environment
+        let integrationDisabled = environment["REWARP_SHELL_INTEGRATION"] == "none"
+        // Automation belongs to this app invocation. A Rewarp launched from a
+        // pane must not replay its parent's test command or control channel.
+        for key in env.keys.filter({ $0.hasPrefix("REWARP_") }) {
+            env.removeValue(forKey: key)
+        }
         env["SHELL"] = shell
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
@@ -79,7 +85,8 @@ public enum ShellLaunch {
         var bootstrapHelper: String?
         var fishIntegration: FishIntegration?
         var arguments: [String] = []
-        let integrationRoot = env["REWARP_SHELL_INTEGRATION"] == "none" ? nil : integration
+        var integrationBootstrap: String?
+        let integrationRoot = integrationDisabled ? nil : integration
         if name == "zsh", let integration = integrationRoot, let helper = integrationHelper() {
             // The script restores this straight away, so the user's shell never
             // sees a different ZDOTDIR.
@@ -88,6 +95,26 @@ public enum ShellLaunch {
             env["REWARP_SHELL_HELPER"] = helper.path
             // Never in the environment. The shell asks for it through TokenHandoff.
             token = UUID().uuidString
+        } else if name == "bash", let integration = integrationRoot, let helper = integrationHelper() {
+            let script = integration.appendingPathComponent("bash/bootstrap.bash")
+            if FileManager.default.fileExists(atPath: script.path) {
+                for key in ["HISTCONTROL", "HISTFILE"] {
+                    if let existing = env[key] {
+                        env["REWARP_USER_\(key)"] = existing
+                        env["REWARP_USER_\(key)_SET"] = "1"
+                    }
+                }
+                // Hide the bootstrap from history and defer history-file loading
+                // until the user's profile has selected HISTFILE/HISTSIZE.
+                env["HISTCONTROL"] = "ignorespace"
+                env["HISTFILE"] = ""
+                env["REWARP_SHELL_INIT"] = script.path
+                env["REWARP_SHELL_HELPER"] = helper.path
+                token = UUID().uuidString
+                bootstrapHelper = helper.path
+                arguments = ["--noprofile", "-i"]
+                integrationBootstrap = " builtin source -- \"$REWARP_SHELL_INIT\"\n"
+            }
         } else if name == "fish", let integration = integrationRoot, let helper = integrationHelper() {
             let directory = integration.appendingPathComponent("fish")
             if FileManager.default.fileExists(atPath: directory.appendingPathComponent("bootstrap.fish").path),
@@ -109,7 +136,8 @@ public enum ShellLaunch {
         // A leading dash in argv[0] is how a shell learns it is a login shell.
         var launch = PTYProcess.Launch(path: shell, argv: ["-\(name)"] + arguments, environment: env,
                                  workingDirectory: workingDirectory, integrationToken: token,
-                                 integrationHelperPath: bootstrapHelper)
+                                 integrationHelperPath: bootstrapHelper,
+                                 integrationBootstrap: integrationBootstrap)
         launch.fishIntegration = fishIntegration
         return launch
     }
