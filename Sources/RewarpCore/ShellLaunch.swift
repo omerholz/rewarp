@@ -68,6 +68,12 @@ public enum ShellLaunch {
         let name = (shell as NSString).lastPathComponent
 
         var env = environment
+        let integrationDisabled = environment["REWARP_SHELL_INTEGRATION"] == "none"
+        // Automation belongs to this app invocation. A Rewarp launched from a
+        // pane must not replay its parent's test command or control channel.
+        for key in env.keys.filter({ $0.hasPrefix("REWARP_") }) {
+            env.removeValue(forKey: key)
+        }
         env["SHELL"] = shell
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
@@ -76,7 +82,7 @@ public enum ShellLaunch {
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
 
         var token: String?
-        let integrationRoot = env["REWARP_SHELL_INTEGRATION"] == "none" ? nil : integration
+        let integrationRoot = integrationDisabled ? nil : integration
         if name == "zsh", let integration = integrationRoot, let helper = integrationHelper() {
             // The script restores this straight away, so the user's shell never
             // sees a different ZDOTDIR.

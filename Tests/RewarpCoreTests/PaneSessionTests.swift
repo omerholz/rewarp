@@ -149,6 +149,20 @@ struct RouterTests {
         #expect(session.shell.plainText() == "after")
     }
 
+    @Test("An empty read preserves a pending string terminator")
+    func emptyReadDuringTerminator() {
+        let session = makeSession()
+        feed(session, "\(cmd("ls", terminator: st))out\(done(0, terminator: "\u{1b}"))")
+        // A non-nil base address with a zero count must never be dereferenced.
+        var byte: UInt8 = 0
+        withUnsafePointer(to: &byte) {
+            session.ingest(UnsafeRawBufferPointer(start: $0, count: 0))
+        }
+        feed(session, "\\after")
+        #expect(session.blocks[0].terminal.plainText() == "out")
+        #expect(session.shell.plainText() == "after")
+    }
+
     @Test("A prompt without a command end still closes the running block")
     func promptClosesBlock() {
         let session = makeSession()
@@ -190,6 +204,11 @@ struct RouterTests {
 
 @Suite("Command encoding")
 struct EncodingTests {
+    @Test("Submitting a private command preserves its leading space for the shell")
+    func leadingSpace() {
+        #expect(PaneSession.encode(command: " echo private") == Array(" echo private\r".utf8))
+    }
+
     @Test("Single-line commands are sent as typed")
     func singleLine() {
         #expect(PaneSession.encode(command: "ls -la") == Array("ls -la\r".utf8))
