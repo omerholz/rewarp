@@ -300,6 +300,26 @@ struct ZshIntegrationTests {
         #expect(fixture.session.blocks.map(\.command) == ["echo first", "echo second"])
     }
 
+    @Test("The next submission finishes a line the shell is still reading")
+    func continuationLine() throws {
+        let fixture = try Fixture()
+        try fixture.wait("the prompt") { $0.phase == .ready }
+        fixture.session.submit(command: "echo don't")
+        // zsh waits for the closing quote and reports nothing, so no report can help.
+        let block = try fixture.run("'", block: 0)
+        #expect(block.command == "echo don't\n'")
+        #expect(fixture.text(of: block) == "dont")
+    }
+
+    @Test("The next submission answers a question the shell asks about a line")
+    func spellingCorrection() throws {
+        let fixture = try Fixture(zshrc: "setopt correct")
+        try fixture.wait("the prompt") { $0.phase == .ready }
+        fixture.session.submit(command: "ehco answered")
+        let block = try fixture.run("y", block: 0)
+        #expect(fixture.text(of: block) == "answered")
+    }
+
     @Test("A command becomes a block holding its command, output and exit code")
     func basicBlock() throws {
         let fixture = try Fixture()
@@ -461,5 +481,25 @@ struct SessionLifetimeTests {
         try? FileManager.default.removeItem(at: marker)
         usleep(300_000)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+}
+
+@Suite("Shell launch environment")
+struct ShellLaunchEnvironmentTests {
+    @Test("Automation is not inherited by commands or nested app launches")
+    func automationStaysInTheApp() {
+        let launch = ShellLaunch.login(
+            workingDirectory: "/tmp", shell: "/bin/zsh",
+            environment: ["HOME": "/tmp", "PATH": "/usr/bin:/bin", "ZDOTDIR": "/tmp/config",
+                          "REWARP_SEND": "echo replay", "REWARP_CONTROL": "/tmp/control",
+                          "REWARP_CAPTURE": "/tmp/capture.png", "REWARP_USER_ZDOTDIR": "/tmp/stale"],
+            integrationDirectory: URL(fileURLWithPath: "/tmp/integration"))
+        #expect(launch.environment["HOME"] == "/tmp")
+        #expect(launch.environment["REWARP_SEND"] == nil)
+        #expect(launch.environment["REWARP_CONTROL"] == nil)
+        #expect(launch.environment["REWARP_CAPTURE"] == nil)
+        #expect(launch.environment["REWARP_USER_ZDOTDIR"] == "/tmp/config")
+        #expect(launch.environment["ZDOTDIR"] == "/tmp/integration/zsh")
+        #expect(launch.hasIntegration)
     }
 }
