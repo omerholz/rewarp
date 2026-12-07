@@ -31,23 +31,31 @@ last_state = {}
 
 
 class App:
-    def __init__(self, zshrc="", history="", shell=None):
+    def __init__(self, zshrc="", history="", shell="/bin/zsh", environment=None, startup_files=None):
         self.home = tempfile.mkdtemp(prefix="rewarp-e2e-")
         with open(os.path.join(self.home, ".zshrc"), "w") as f:
             f.write(zshrc)
         with open(os.path.join(self.home, ".zsh_history"), "w") as f:
             f.write(history)
+        for name, contents in (startup_files or {}).items():
+            path = os.path.join(self.home, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(contents)
         self.fifo = os.path.join(self.home, "control")
         os.mkfifo(self.fifo)
         # A test must not inherit a command, capture path, or alternate shell
         # from the environment of a different automated app invocation.
         env = {key: value for key, value in os.environ.items() if not key.startswith("REWARP_")}
         env.update(HOME=self.home, TMPDIR=self.home, REWARP_CONTROL=self.fifo,
+                   XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
+                   XDG_DATA_HOME=os.path.join(self.home, ".local", "share"),
                    HISTFILE=os.path.join(self.home, ".zsh_history"))
         env.pop("ZDOTDIR", None)
         # Most tests exercise zsh integration, regardless of the login shell of
         # the developer or CI account. Plain-shell tests pass an override.
         env["REWARP_SHELL"] = shell or "/bin/zsh"
+        env.update(environment or {})
         self.process = subprocess.Popen([BINARY], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=self.home)
         self.writer = None
         deadline = time.time() + 10

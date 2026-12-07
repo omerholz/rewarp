@@ -73,7 +73,7 @@ PY
 
 # Keep automation in a separate build directory so it cannot be packaged by
 # bundle.sh, which makes its own fresh package build.
-swift build --scratch-path .build/bench -c release --product Rewarp -Xswiftc -DREWARP_TESTING 2>&1 | tail -1
+swift build --scratch-path .build/bench -c release -Xswiftc -DREWARP_TESTING 2>&1 | tail -1
 
 for run in 1 2 3; do
   result="$WORK/rewarp-$run"
