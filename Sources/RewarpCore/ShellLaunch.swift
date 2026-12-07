@@ -83,6 +83,9 @@ public enum ShellLaunch {
 
         var token: String?
         var bootstrapHelper: String?
+        var fishIntegration: FishIntegration?
+        var arguments: [String] = []
+        var integrationBootstrap: String?
         let integrationRoot = integrationDisabled ? nil : integration
         if name == "zsh", let integration = integrationRoot, let helper = integrationHelper() {
             // The script restores this straight away, so the user's shell never
@@ -109,16 +112,34 @@ public enum ShellLaunch {
                 env["REWARP_SHELL_HELPER"] = helper.path
                 token = UUID().uuidString
                 bootstrapHelper = helper.path
+                arguments = ["--noprofile", "-i"]
+                integrationBootstrap = " builtin source -- \"$REWARP_SHELL_INIT\"\n"
+            }
+        } else if name == "fish", let integration = integrationRoot, let helper = integrationHelper() {
+            let directory = integration.appendingPathComponent("fish")
+            if FileManager.default.fileExists(atPath: directory.appendingPathComponent("bootstrap.fish").path),
+               let files = FishIntegration(environment: env) {
+                fishIntegration = files
+                if let original = env["XDG_CONFIG_HOME"] {
+                    env["REWARP_USER_XDG_CONFIG_HOME"] = original
+                    env["REWARP_USER_XDG_CONFIG_HOME_SET"] = "1"
+                }
+                env["XDG_CONFIG_HOME"] = files.directory.path
+                env["REWARP_SHELL_INIT"] = directory.path
+                env["REWARP_SHELL_HELPER"] = helper.path
+                token = UUID().uuidString
+                bootstrapHelper = helper.path
+                arguments = ["--interactive", "--init-command", "source \"$_rewarp_init/hooks.fish\""]
             }
         }
 
         // A leading dash in argv[0] is how a shell learns it is a login shell.
-        let bootstrapsBash = name == "bash" && token != nil
-        let arguments = bootstrapsBash ? ["--noprofile", "-i"] : []
-        return PTYProcess.Launch(path: shell, argv: ["-\(name)"] + arguments, environment: env,
+        var launch = PTYProcess.Launch(path: shell, argv: ["-\(name)"] + arguments, environment: env,
                                  workingDirectory: workingDirectory, integrationToken: token,
                                  integrationHelperPath: bootstrapHelper,
-                                 integrationBootstrap: bootstrapsBash ? " builtin source -- \"$REWARP_SHELL_INIT\"\n" : nil)
+                                 integrationBootstrap: integrationBootstrap)
+        launch.fishIntegration = fishIntegration
+        return launch
     }
 }
 
