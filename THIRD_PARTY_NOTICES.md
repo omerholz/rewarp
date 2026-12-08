@@ -6,8 +6,8 @@ included in `Rewarp.app/Contents/Resources` by `make app`.
 
 ## libghostty-vt
 
-Source: <https://github.com/ghostty-org/ghostty>, commit
-`86aef72a2c8e67c780867de2378b2fc4d6dcd9ca`.
+Source: <https://github.com/ghostty-org/ghostty>, release `vt-1.0.2` (commit
+`573c4a21e02311ae87844af26b6a7a179f82858e`).
 
 Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors. MIT license;
 see [Ghostty-MIT.txt](LICENSES/Ghostty-MIT.txt).

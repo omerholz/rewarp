@@ -21,7 +21,7 @@ jobs:
       REWARP_SHELL: /bin/zsh
       BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -36,6 +36,27 @@ jobs:
       - name: Benchmark base release
         run: |
           set -euo pipefail
+          if [[ -f "$BENCH_BASE/scripts/ghostty-version.env" ]]; then
+            BASE_ZIG="$(source "$BENCH_BASE/scripts/ghostty-version.env" && printf '%s' "$ZIG_VERSION")"
+            if [[ "$BASE_ZIG" != "$(zig version)" ]]; then
+              read -r target checksum < <(python3 - "$BENCH_BASE/.github/actions/setup-zig/action.yml" "$(uname -m)" <<'PY'
+          import pathlib, re, sys
+          action = pathlib.Path(sys.argv[1]).read_text()
+          match = re.search(rf"{re.escape(sys.argv[2])}\)\s*target=([^\s]+)\s*checksum=([a-f0-9]{{64}})", action)
+          if not match:
+              sys.exit("could not find base Zig checksum")
+          print(match.group(1), match.group(2))
+          PY
+              )
+              archive="$RUNNER_TEMP/zig-base.tar.xz"
+              curl --fail --location --retry 3 --output "$archive" \
+                "https://ziglang.org/download/$BASE_ZIG/zig-$target-$BASE_ZIG.tar.xz"
+              printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 --check
+              mkdir -p "$RUNNER_TEMP/rewarp-zig-base"
+              tar -xJf "$archive" -C "$RUNNER_TEMP/rewarp-zig-base" --strip-components=1
+              export PATH="$RUNNER_TEMP/rewarp-zig-base:$PATH"
+            fi
+          fi
           for attempt in 1 2 3; do
             make -C "$BENCH_BASE" deps && break
             if [[ "$attempt" == 3 ]]; then exit 1; fi

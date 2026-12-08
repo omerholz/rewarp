@@ -29,6 +29,8 @@ def main():
     pin = match.group(1)
     repository = fetch("")
     comparison = fetch(f"/compare/{pin}...{repository['default_branch']}")
+    tags = fetch("/tags?per_page=30")
+    latest_vt = next((tag for tag in tags if re.fullmatch(r"vt-\d+\.\d+\.\d+", tag["name"])), None)
     advisories = []
     page = 1
     while True:
@@ -46,8 +48,12 @@ def main():
                   if (item["ghsa_id"], pin, item["updated_at"]) not in reviewed]
     lines = ["# Ghostty dependency review", "", f"Pinned commit: `{pin}`",
              f"Upstream comparison: {comparison['html_url']}",
-             f"Upstream commits ahead: {comparison['ahead_by']}",
-             f"Published advisories: {len(advisories)}; requiring review: {len(unresolved)}", ""]
+             f"Upstream commits ahead: {comparison['ahead_by']}"]
+    if latest_vt:
+        lines.append(f"Latest libghostty-vt release: `{latest_vt['name']}` (`{latest_vt['commit']['sha']}`)")
+    lines.extend([
+        f"Published advisories: {len(advisories)}; requiring review: {len(unresolved)}", ""
+    ])
     for item in unresolved:
         # Do not insert upstream-controlled titles into workflow commands.
         lines.append(f"- {item['ghsa_id']}: {item['html_url']}")
@@ -56,7 +62,9 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             summary.write(report)
-    if comparison["ahead_by"]:
+    if latest_vt and latest_vt["commit"]["sha"] != pin:
+        print(f"::warning::Newer libghostty-vt release {latest_vt['name']} is available; review the dependency report.")
+    elif comparison["ahead_by"]:
         print("::warning::Ghostty has upstream changes; review the dependency report.")
     if comparison["status"] == "diverged":
         print("::error::The Ghostty pin diverges from upstream; investigate its provenance.")

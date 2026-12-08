@@ -33,14 +33,14 @@ features. [Known limits](docs/design.md#known-limits) lists what to watch out fo
 
 ## Build
 
-You need macOS 14 or later, Swift 6 or later, Zig 0.17.0, Python 3, and the Xcode
+You need macOS 14 or later, Swift 6 or later, Zig 0.17.1, Python 3, and the Xcode
 Command Line Tools. Full Xcode isn't required. The app uses Swift 5 language
 mode; tests use Swift Testing from the Swift 6 toolchain.
 The deployment target is macOS 14; automated validation currently runs on macOS 15.
 
 ```bash
 brew install zig
-zig version  # use 0.17.0, the version pinned in CI
+zig version  # use 0.17.1, the version pinned in CI
 swift --version
 ```
 

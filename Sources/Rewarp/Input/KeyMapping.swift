@@ -66,7 +66,7 @@ final class KeyEncoder {
 
     /// Must run under the session lock.
     func syncModes(from terminal: GhosttyTerminal) {
-        ghostty_key_encoder_setopt_from_terminal(encoder, terminal)
+        _ = ghostty_key_encoder_set_from_terminal(encoder, terminal)
     }
 
     func encode(_ nsEvent: NSEvent, action: GhosttyKeyAction, text: String) -> [UInt8] {
@@ -89,16 +89,15 @@ final class KeyEncoder {
 
         let bytes = Array(text.utf8)
         // An input method can commit far more text than one key produces.
-        var output = [CChar](repeating: 0, count: 128 + bytes.count)
+        var output = [UInt8](repeating: 0, count: 128 + bytes.count)
         var written = 0
         let result: GhosttyResult = bytes.withUnsafeBufferPointer { utf8 in
-            let pointer = utf8.baseAddress.map { UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self) }
-            ghostty_key_event_set_utf8(event, pointer, utf8.count)
+            _ = ghostty_key_event_set_utf8(event, GhosttyString(ptr: utf8.baseAddress, len: utf8.count))
             return ghostty_key_encoder_encode(encoder, event, &output, output.count, &written)
         }
-        ghostty_key_event_set_utf8(event, nil, 0)
+        _ = ghostty_key_event_set_utf8(event, GhosttyString(ptr: nil, len: 0))
         guard result == GHOSTTY_SUCCESS else { return [] }
-        return output[..<written].map { UInt8(bitPattern: $0) }
+        return Array(output[..<written])
     }
 }
 
@@ -126,11 +125,11 @@ final class MouseEncoder {
 
     /// Must run under the session lock.
     func sync(from terminal: GhosttyTerminal, size: GhosttyMouseEncoderSize, anyButtonPressed: Bool) {
-        ghostty_mouse_encoder_setopt_from_terminal(encoder, terminal)
+        _ = ghostty_mouse_encoder_set_from_terminal(encoder, terminal)
         var size = size
         var pressed = anyButtonPressed
-        _ = ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size)
-        _ = ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed)
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size)
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed)
     }
 
     func encode(action: GhosttyMouseAction, button: GhosttyMouseButton?, mods: GhosttyMods, x: Float, y: Float) -> [UInt8] {
@@ -142,11 +141,11 @@ final class MouseEncoder {
         }
         ghostty_mouse_event_set_mods(event, mods)
         ghostty_mouse_event_set_position(event, GhosttyMousePosition(x: x, y: y))
-        var output = [CChar](repeating: 0, count: 128)
+        var output = [UInt8](repeating: 0, count: 128)
         var written = 0
         guard ghostty_mouse_encoder_encode(encoder, event, &output, output.count, &written) == GHOSTTY_SUCCESS else {
             return []
         }
-        return output[..<written].map { UInt8(bitPattern: $0) }
+        return Array(output[..<written])
     }
 }

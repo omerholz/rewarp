@@ -46,7 +46,6 @@ extension TerminalView {
     /// wherever that block's viewport happens to be.
     private func gridRef(_ tag: GhosttyPointTag, terminal: VTTerminal, column: Int, row: Int) -> GhosttyGridRef? {
         var ref = GhosttyGridRef()
-        ref.size = MemoryLayout<GhosttyGridRef>.size
         var point = GhosttyPoint()
         point.tag = tag
         point.value.coordinate = GhosttyPointCoordinate(x: UInt16(column), y: UInt32(row))
@@ -90,7 +89,6 @@ extension TerminalView {
         }
 
         var selection = GhosttySelection()
-        selection.size = MemoryLayout<GhosttySelection>.size
         let result = ghostty_selection_gesture_event(gesture, terminal.handle, gestureEvent, &selection)
         if result == GHOSTTY_SUCCESS {
             _ = ghostty_terminal_set(terminal.handle, GHOSTTY_TERMINAL_OPT_SELECTION, &selection)
