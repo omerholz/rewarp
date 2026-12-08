@@ -66,11 +66,10 @@ final class TerminalSurface {
         // One extra row, because a pixel-scrolled list can show part of one more
         // row than the viewport holds.
         var overscan = GhosttyRenderStateOverscan(above: 0, below: 1)
-        _ = ghostty_render_state_set(state, GHOSTTY_RENDER_STATE_OPTION_OVERSCAN, &overscan)
+        _ = ghostty_render_state_set(state, GHOSTTY_RENDER_STATE_OPT_OVERSCAN, &overscan)
 
         colors.size = MemoryLayout<GhosttyRenderStateColors>.size
         cursor.size = MemoryLayout<GhosttyRenderStateCursor>.size
-        style.size = MemoryLayout<GhosttyStyle>.size
     }
 
     deinit {
@@ -187,18 +186,18 @@ final class TerminalSurface {
                 if ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &color) == GHOSTTY_SUCCESS {
                     background = packed(color)
                 }
-                if style.bold { fontStyle |= GlyphCache.Style.bold }
-                if style.italic { fontStyle |= GlyphCache.Style.italic }
-                if style.inverse {
+                if style.flags & REWARP_STYLE_FLAG_BOLD != 0 { fontStyle |= GlyphCache.Style.bold }
+                if style.flags & REWARP_STYLE_FLAG_ITALIC != 0 { fontStyle |= GlyphCache.Style.italic }
+                if style.flags & REWARP_STYLE_FLAG_INVERSE != 0 {
                     let swapped = background == 0 ? defaultBackground : background
                     background = foreground
                     foreground = swapped
                 }
-                if style.faint { foreground = (foreground & 0x00FF_FFFF) | 0x8000_0000 }
-                underline = Int32(style.underline)
-                strikethrough = style.strikethrough
-                overline = style.overline
-                invisible = style.invisible
+                if style.flags & REWARP_STYLE_FLAG_FAINT != 0 { foreground = (foreground & 0x00FF_FFFF) | 0x8000_0000 }
+                underline = rewarp_style_underline(style)
+                strikethrough = style.flags & REWARP_STYLE_FLAG_STRIKETHROUGH != 0
+                overline = style.flags & REWARP_STYLE_FLAG_OVERLINE != 0
+                invisible = style.flags & REWARP_STYLE_FLAG_INVISIBLE != 0
             } else if length == 0 {
                 // Erased cells can carry a background without having a style.
                 var color = GhosttyColorRgb()
@@ -222,14 +221,18 @@ final class TerminalSurface {
             let glyph: Glyph
             if length == 1 {
                 var codepoint: UInt32 = 0
-                _ = ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &codepoint)
+                withUnsafeMutablePointer(to: &codepoint) { pointer in
+                    var buffer = GhosttyCodepointBuffer(ptr: pointer, cap: 1, len: 0)
+                    _ = ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &buffer)
+                }
                 if codepoint == 0x20 && underline == 0 && !strikethrough && !overline { continue }
                 glyph = glyphs.glyph(codepoint: codepoint, style: fontStyle)
             } else {
                 let count = Int(length)
                 if count > cluster.count { continue }
-                _ = cluster.withUnsafeMutableBufferPointer {
-                    ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, $0.baseAddress)
+                cluster.withUnsafeMutableBufferPointer { storage in
+                    var buffer = GhosttyCodepointBuffer(ptr: storage.baseAddress, cap: count, len: 0)
+                    _ = ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &buffer)
                 }
                 glyph = glyphs.glyph(cluster: Array(cluster[..<count]), style: fontStyle)
             }
@@ -286,15 +289,15 @@ final class TerminalSurface {
                 x: Int16(x + dx), y: Int16(y + dy), width: UInt16(w), height: UInt16(h), color: color))
         }
 
-        if !focused || cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW {
+        if !focused || cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW {
             let t = glyphs.underlineThickness
             rect(0, 0, width, t)
             rect(0, height - t, width, t)
             rect(0, t, t, height - t * 2)
             rect(width - t, t, t, height - t * 2)
-        } else if cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR {
+        } else if cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR {
             rect(0, 0, max(2, glyphs.underlineThickness * 2), height)
-        } else if cursor.visual_style == GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE {
+        } else if cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE {
             rect(0, height - max(2, glyphs.underlineThickness * 2), width, max(2, glyphs.underlineThickness * 2))
         } else {
             rect(0, 0, width, height)

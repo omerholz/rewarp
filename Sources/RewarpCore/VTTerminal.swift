@@ -87,7 +87,7 @@ public final class VTTerminal {
 
     public func scroll(byRows delta: Int) {
         var behavior = GhosttyTerminalScrollViewport()
-        behavior.tag = GHOSTTY_SCROLL_VIEWPORT_DELTA
+        behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA
         behavior.value.delta = delta
         ghostty_terminal_scroll_viewport(handle, behavior)
     }
@@ -107,30 +107,28 @@ public final class VTTerminal {
     /// The selected text, or nil when nothing is selected.
     public func selectedText() -> String? {
         var selection = GhosttySelection()
-        selection.size = MemoryLayout<GhosttySelection>.size
         guard ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS else {
             return nil
         }
-        var options = GhosttyTerminalSelectionFormatOptions()
-        options.size = MemoryLayout<GhosttyTerminalSelectionFormatOptions>.size
-        options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN
-        options.trim = true
-        options.unwrap = true
-        return withUnsafePointer(to: &selection) { pointer -> String? in
-            options.selection = pointer
-            var bytes: UnsafeMutablePointer<UInt8>?
-            var length = 0
-            guard ghostty_terminal_selection_format_alloc(handle, nil, options, &bytes, &length) == GHOSTTY_SUCCESS,
-                  let bytes else { return nil }
-            defer { ghostty_free(nil, bytes, length) }
-            return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
-        }
+        var formatter: GhosttyFormatter?
+        guard ghostty_formatter_terminal_new(nil, &formatter, handle) == GHOSTTY_SUCCESS,
+              let formatter else { return nil }
+        defer { ghostty_formatter_free(formatter) }
+        var unwrap = true
+        _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap)
+        _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection)
+        var bytes: UnsafeMutablePointer<UInt8>?
+        var length = 0
+        guard ghostty_formatter_format_alloc(formatter, nil, &bytes, &length) == GHOSTTY_SUCCESS,
+              let bytes else { return nil }
+        defer { ghostty_free(nil, bytes, length) }
+        return String(decoding: UnsafeBufferPointer(start: bytes, count: length), as: UTF8.self)
     }
 
     /// Makes `row`, counted from the top of the scrollback, the first visible row.
     public func setViewport(topRow row: Int) {
         var behavior = GhosttyTerminalScrollViewport()
-        behavior.tag = GHOSTTY_SCROLL_VIEWPORT_ROW
+        behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW
         behavior.value.row = row
         ghostty_terminal_scroll_viewport(handle, behavior)
     }
@@ -153,7 +151,6 @@ public final class VTTerminal {
         var point = GhosttyPoint()
         point.tag = GHOSTTY_POINT_TAG_ACTIVE
         var ref = GhosttyGridRef()
-        ref.size = MemoryLayout<GhosttyGridRef>.size
         for x in 0..<width {
             point.value.coordinate = GhosttyPointCoordinate(x: UInt16(x), y: UInt32(y))
             guard ghostty_terminal_grid_ref(handle, point, &ref) == GHOSTTY_SUCCESS else { continue }
@@ -183,14 +180,14 @@ public final class VTTerminal {
     }
 
     private func formatted(_ format: GhosttyFormatterFormat) -> String {
-        var options = GhosttyFormatterTerminalOptions()
-        options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
-        options.emit = format
-        options.trim = true
         var formatter: GhosttyFormatter?
-        guard ghostty_formatter_terminal_new(nil, &formatter, handle, options) == GHOSTTY_SUCCESS,
+        guard ghostty_formatter_terminal_new(nil, &formatter, handle) == GHOSTTY_SUCCESS,
               let formatter else { return "" }
         defer { ghostty_formatter_free(formatter) }
+        var emit = format
+        _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit)
+        var extras: GhosttyFormatterExtras = GHOSTTY_FORMATTER_EXTRAS_NONE
+        _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras)
         var out: UnsafeMutablePointer<UInt8>?
         var len = 0
         guard ghostty_formatter_format_alloc(formatter, nil, &out, &len) == GHOSTTY_SUCCESS, let out else {
